@@ -1,0 +1,13 @@
+data/
+datasets/
+checkpoints/
+runs/
+*.pth
+*.pt
+*.onnx
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+.vscode/
+.claude/settings.local.json
