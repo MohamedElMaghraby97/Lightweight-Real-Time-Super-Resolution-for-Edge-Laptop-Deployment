@@ -1,13 +1,13 @@
-"""Download DIV2K + SR benchmark HR sets into datasets/. Re-runnable: skips finished items.
+"""Download DIV2K + SR benchmark HR sets into this dataset/ folder. Re-runnable: skips finished items.
 
-Usage: python scripts/download_data.py
+Usage: python dataset/download.py
 Manga109 is NOT downloaded: request it from https://manga109.github.io/manga109-project-website/en/
-(academic terms, no redistribution) and put the 109 SR-benchmark images in datasets/benchmark/Manga109_HR.
+(academic terms, no redistribution) and put the 109 SR-benchmark images in dataset/benchmark/Manga109_HR.
 """
 import shutil, tarfile, urllib.request, zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent / "datasets"
+ROOT = Path(__file__).resolve().parent
 DIV2K = "https://data.vision.ee.ethz.ch/cvl/DIV2K/"
 HF = "https://huggingface.co/datasets/eugenesiow/{0}/resolve/main/data/{0}_HR.tar.gz"
 
