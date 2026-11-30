@@ -1,8 +1,6 @@
 """Download DIV2K + SR benchmark HR sets into this dataset/ folder. Re-runnable: skips finished items.
 
 Usage: python dataset/download.py
-Manga109 is NOT downloaded: request it from https://manga109.github.io/manga109-project-website/en/
-(academic terms, no redistribution) and put the 109 SR-benchmark images in dataset/benchmark/Manga109_HR.
 """
 import shutil, tarfile, urllib.request, zipfile
 from pathlib import Path
