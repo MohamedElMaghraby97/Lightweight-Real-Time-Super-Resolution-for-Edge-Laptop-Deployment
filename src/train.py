@@ -155,12 +155,11 @@ def train(argv):
 
 
 def plot(run_dir):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure  # not pyplot: never changes the caller's (e.g. Jupyter's) backend
 
     rows = list(csv.DictReader(open(run_dir / "log.csv")))
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.5), constrained_layout=True)
+    fig = Figure(figsize=(10, 3.5), constrained_layout=True)
+    ax1, ax2 = fig.subplots(1, 2)
     ax1.plot([int(r["step"]) for r in rows], [float(r["loss"]) for r in rows])
     ax1.set(xlabel="step", ylabel="training loss", title="Loss")
     v = [r for r in rows if r["val_psnr_y"]]
@@ -169,7 +168,6 @@ def plot(run_dir):
     for ax in (ax1, ax2):
         ax.grid(alpha=0.3)
     fig.savefig(run_dir / "curve.png", dpi=120)
-    plt.close(fig)
 
 
 if __name__ == "__main__":
