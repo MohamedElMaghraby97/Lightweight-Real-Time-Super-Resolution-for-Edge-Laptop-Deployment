@@ -58,6 +58,15 @@ class EdgeSR(nn.Module):
         return self
 
 
+def load_checkpoint(path, device="cpu"):
+    """Checkpoint contract -> eval-mode model. A folded model has the plain topology (no 1x1 branches)."""
+    ck = torch.load(path, map_location=device, weights_only=True)
+    cfg = ck["config"]
+    model = EdgeSR(cfg["scale"], cfg["c"], cfg["b"], rep=cfg["rep"] and not cfg["folded"])
+    model.load_state_dict(ck["state_dict"])
+    return model.to(device).eval()
+
+
 def n_params(model):
     return sum(p.numel() for p in model.parameters())
 
