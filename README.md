@@ -1,8 +1,121 @@
 # Budgeted EdgeSR
 
-Lightweight real-time super-resolution (x2/x4) for laptop CPU — CSE681 Digital Image Processing.
+Lightweight real-time super-resolution (×2 / ×4) for a laptop CPU. Course project for CSE681 Digital Image Processing.
 
-- Proposal: `docs/Lightweight Real-Time Super-Resolution for EdgeLaptop Deployment.pdf`
-- Student B plan: [docs/student-b-plan.md](docs/student-b-plan.md)
+A tiny CNN (about 24k–32k parameters) is trained with extra linear branches, then **folded** into a plain stack of 3×3 convolutions for deployment. The folded network gives the same output (max error about 1e-6 in FP32) and runs faster on the CPU. Experiments measure whether each design choice is worth its cost under a fixed budget: ≤ 100k parameters and ≤ 15 GFLOPs at a 256×256 LR input.
 
-Datasets (DIV2K, Set5, Set14, B100, Urban100) are not stored in this repo — see `DATA_SOURCES.md` (Student A).
+![Re-parameterization: three training branches fold into one 3×3 conv](assets/reparam_folding.png)
+
+## Model
+
+```
+LR RGB ─► 3×3 stem (3→24) + PReLU ─► 4 × RepBlock (24 ch) ─► 3×3 head (24→3s²) ─► PixelShuffle(s) ─┐
+   └───────────────────────────── bicubic upscale ×s ──────────────────────────────────────────── + ─► HR
+```
+
+| | Training | Deployed (folded) |
+|---|---|---|
+| RepBlock | `PReLU(conv3×3(x) + conv1×1(x) + x)` | `PReLU(conv3×3'(x))` |
+| Fold rule | | `W = W3 + pad(W1) + I`, `b = b3 + b1` |
+| Params ×2 / ×4 | 26,628 / 34,440 | 24,228 / 32,040 |
+| Conv GFLOPs @ 256×256 LR | | 3.14 / 4.16 |
+
+I/O contract: `NCHW float32 RGB in [0, 1]`. A checkpoint is `{"state_dict", "config": {scale, c, b, rep, folded}}`.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/edgesr.py` | `EdgeSR`, `RepBlock.fold()`, `load_checkpoint`, parameter/MAC counting |
+| `src/data.py` | DIV2K patch dataset (cached `.npy`, seeded, 8 flips/rotations) and validation loader |
+| `src/train.py` | Training: L1 + optional Sobel edge loss, PSNR-Y validation, resumable checkpoints |
+| `tests/` | Fold exactness, LR/HR alignment, deterministic resume |
+| `notebooks/edgesr.ipynb` | Walkthrough of the whole pipeline: data → model → training → folding → deployment |
+| `dataset/download.py` | Downloads DIV2K and the Set5 / Set14 / BSD100 / Urban100 HR images |
+| `runs_m2.sh` | Queue of M2 screening runs (P0 / P1 / P2, extra seeds, ×4) |
+| `assets/` | Figures |
+
+Datasets, checkpoints and run logs are not stored in git.
+
+## Setup
+
+Requires Python 3.10+ and PyTorch 2.6+. A CUDA GPU is optional but makes training much faster.
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt   # Linux/macOS: .venv/bin/pip
+python dataset/download.py                      # several GB; prints "counts OK" when done
+python -m pytest                                # 39 tests, about 3 minutes
+```
+
+## Training
+
+```bash
+# pilot: re-parameterized model (P1), ×2, 2k steps
+python src/train.py --name p1_x2_pilot --scale 2 --steps 2000 --val-every 500
+
+# all M2 screening runs (20k steps each)
+bash runs_m2.sh
+```
+
+| Option | Meaning |
+|---|---|
+| `--scale 2\|4` | Upscaling factor |
+| `--plain` | P0: plain 3×3 blocks, no training branches |
+| `--lam 0.01` | Sobel edge-loss weight (P2) |
+| `--c 24 --b 4` | Width and number of blocks |
+| `--seed 0` | Random seed (results are bit-reproducible) |
+| `--stop-at N` | Stop early; rerun the same command to resume |
+
+Outputs:
+- `runs/<name>/`: `config.json`, `log.csv`, `curve.png`
+- `checkpoints/<name>/`: `best.pt`, `best_folded.pt`, `last.pt`
+
+Rerunning a command after a crash resumes from `last.pt`.
+
+## Inference
+
+```python
+import sys; sys.path.insert(0, "src")
+from edgesr import load_checkpoint
+
+model = load_checkpoint("checkpoints/p1_x2_s0/best_folded.pt")  # eval mode, CPU
+sr = model(lr)  # lr: 1×3×H×W float32 RGB in [0, 1]  →  1×3×sH×sW
+```
+
+## Experiments
+
+| Run | Change | Question |
+|---|---|---|
+| P0 | Plain 3×3 network | Baseline without branches |
+| P1 | Train with branches → fold | Do branches help at identical deployed cost? |
+| P2 | P1 + Sobel edge loss (λg ∈ {0.01, 0.05}) | Does edge supervision help? |
+| P3 (optional) | P1 without the bicubic skip | Quality and latency effect of the skip |
+
+Data: DIV2K 0001–0800 for training and 0801–0900 for validation. Set5, Set14, B100 and Urban100 are used only for the final test.
+
+## Status (M2, preliminary)
+
+Validation PSNR-Y on DIV2K 0801–0810, ×2, 20k steps, seed 0:
+
+| Model | PSNR-Y (dB) |
+|---|---|
+| Bicubic | 33.97 |
+| P0 (plain) | 36.10 |
+| P1 (rep → fold) | 35.78 |
+
+Single-thread CPU (i7-10750H), ×2 at 256×256 LR: the folded model takes 72 ms median vs 95 ms for the branched form. The 33.3 ms (30 FPS) target is not met yet.
+
+Still to run: P2, extra seeds and ×4 screening. Final evaluation on the test sets comes in M3.
+
+## Team
+
+| Student | Role |
+|---|---|
+| A: Mohamed Mahmoud Mohamed Saad | Data preparation, bicubic and FSRCNN baselines |
+| B: Mohamed Mostafa Mahmoud | Proposed model, re-parameterization, training, runs P0–P3 |
+| C: Bavly Ehab William | Metrics (PSNR/SSIM), CPU timing, final evaluation |
+
+## Acknowledgements
+
+The re-parameterization idea is adapted from ECBSR (Zhang, Zeng & Zhang, ACM MM 2021). The data is DIV2K (Agustsson & Timofte, CVPRW 2017), which is licensed for academic research only.
