@@ -12,3 +12,4 @@ __pycache__/
 .ipynb_checkpoints/
 .vscode/
 .claude/settings.local.json
+docs/
