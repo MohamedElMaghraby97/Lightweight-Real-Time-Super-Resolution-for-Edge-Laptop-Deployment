@@ -46,7 +46,7 @@ Requires Python 3.10+ and PyTorch 2.6+. A CUDA GPU is optional but makes trainin
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # Linux/macOS: .venv/bin/pip
 python dataset/download.py                      # several GB; prints "counts OK" when done
-python -m pytest                                # 41 tests, about 3 minutes
+python -m pytest                                # 40 tests, about 3 minutes
 ```
 
 ## Training
@@ -90,7 +90,28 @@ sr = model(lr)  # lr: 1×3×H×W float32 RGB in [0, 1]  →  1×3×sH×sW
 .venv/Scripts/python app/edgesr_gui.py [image]
 ```
 
-Open an image, choose ×2 or ×4, and press **Upscale**. A draggable divider compares bicubic with EdgeSR. The app loads the best checkpoint from `results/m2/` by default; any other run, or any `.pt` file via **Browse…**, can be chosen instead. It runs on the CPU in a background thread and reports the time in ms. **Demo mode** first shrinks the image by the scale factor, then reports PSNR-Y of bicubic and EdgeSR against the original. **Save result…** writes the upscaled image.
+Open an image, choose ×2 or ×4, and press **Upscale**. A draggable divider compares bicubic with EdgeSR. The app loads the best checkpoint from `results/m2/` by default; any other run, or any `.pt` file via **Browse…**, can be chosen instead. It runs on the CPU in a background thread and reports the time in ms. **Save result…** writes the upscaled image.
+
+![EdgeSR desktop app: bicubic (left) vs EdgeSR (right), Set14 monarch, ×2](assets/gui_monarch_x2.png)
+
+Zoomed to 300 %: EdgeSR (right) keeps the sharp black-and-white wing edges that bicubic (left) blurs.
+
+![Zoomed comparison in the app, Set14 monarch, ×2](assets/gui_monarch_x2_zoom.png)
+
+### Bicubic vs EdgeSR on benchmark images
+
+Crops from the standard SR benchmarks (Set5, Set14, Urban100). Each high-resolution image was bicubic-downscaled by the scale factor, then upscaled again with bicubic and with the best P0 checkpoint. PSNR-Y is for the whole image.
+
+![Bicubic vs EdgeSR vs original on Set5 butterfly, Urban100 img_044 and Set14 zebra](assets/compare_benchmark.png)
+
+| Image | Scale | Bicubic | EdgeSR | Gain |
+|---|---|---|---|---|
+| Set5 butterfly | ×2 | 27.75 dB | **32.69 dB** | +4.94 dB |
+| Set14 monarch | ×2 | 33.26 dB | **37.76 dB** | +4.50 dB |
+| Urban100 img_044 | ×4 | 27.13 dB | **30.05 dB** | +2.92 dB |
+| Set14 zebra | ×4 | 24.35 dB | **26.11 dB** | +1.77 dB |
+
+These are images where EdgeSR does well. Full-set averages come in M3.
 
 ## Experiments
 

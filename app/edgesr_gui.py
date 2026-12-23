@@ -24,7 +24,6 @@ from PIL import Image, ImageTk
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from edgesr import load_checkpoint, n_params  # noqa: E402
-from train import y_psnr  # noqa: E402
 
 RESULTS = ROOT / "results" / "m2"
 EXP_NAMES = {"P0": "P0 plain", "P1": "P1 rep→fold", "P2": "P2 rep + Sobel"}
@@ -83,19 +82,10 @@ def upscale(model, x, progress=None, tile=TILE, pad=PAD):
     return out
 
 
-def make_lr(hr, s):
-    """Demo mode: crop to a multiple of s, then bicubic-downscale by s. Returns (hr, lr)."""
-    w, h = hr.size
-    hr = hr.crop((0, 0, w - w % s, h - h % s))
-    return hr, hr.resize((hr.width // s, hr.height // s), Image.BICUBIC)
-
-
-def run_job(model, img, demo, threads, progress=None):
-    """Everything the Upscale button does, off the GUI thread. Returns a dict of images, timings and PSNR."""
+def run_job(model, img, threads, progress=None):
+    """Everything the Upscale button does, off the GUI thread. Returns a dict of images and timings."""
     torch.set_num_threads(threads)
-    s, hr = model.scale, None
-    if demo:
-        hr, img = make_lr(img, s)
+    s = model.scale
     x = to_tensor(img)
     with torch.no_grad():
         model(x[..., :16, :16])  # warm-up so the timing below is not the first call
@@ -106,9 +96,6 @@ def run_job(model, img, demo, threads, progress=None):
     t2 = time.perf_counter()
     res = dict(bicubic=to_image(bic), sr=to_image(sr), lr_size=img.size, scale=s, threads=threads,
                ms_bic=(t1 - t0) * 1e3, ms_sr=(t2 - t1) * 1e3, params=n_params(model))
-    if demo:
-        ref = to_tensor(hr)
-        res.update(psnr_bic=y_psnr(bic, ref, s), psnr_sr=y_psnr(sr, ref, s))
     return res
 
 
@@ -256,7 +243,6 @@ class App(ttk.Frame):
 
         self.scale = tk.IntVar(value=2)
         self.model_var = tk.StringVar()
-        self.demo = tk.BooleanVar(value=False)
         self.threads = tk.IntVar(value=torch.get_num_threads())
 
         self._style()
@@ -279,7 +265,6 @@ class App(ttk.Frame):
         st.configure("Accent.TButton", background=ACCENT, foreground="white", bordercolor=ACCENT_DARK)
         st.map("Accent.TButton", background=[("disabled", "#93c5fd"), ("active", ACCENT_DARK)],
                foreground=[("disabled", "#eff6ff")])
-        st.configure("Metric.TLabel", font="TkHeadingFont")
         st.configure("Hint.TLabel", foreground="#52525b")
 
     def _build(self):
@@ -302,9 +287,6 @@ class App(ttk.Frame):
 
         bar2 = ttk.Frame(self, padding=(12, 4, 12, 10))
         bar2.pack(fill="x")
-        ttk.Checkbutton(bar2, variable=self.demo,
-                        text="Demo mode: shrink the image first, then measure PSNR against the original"
-                        ).pack(side="left")
         self.b_save = ttk.Button(bar2, text="Save result…", command=self.ask_save, state="disabled")
         self.b_save.pack(side="right")
         self.b_run = ttk.Button(bar2, text="Upscale", style="Accent.TButton", command=self.run, state="disabled")
@@ -330,8 +312,6 @@ class App(ttk.Frame):
         sb.pack(fill="x")
         self.progress = ttk.Progressbar(sb, length=180, maximum=1.0)
         self.progress.pack(side="right")
-        self.metrics = ttk.Label(sb, text="", style="Metric.TLabel")
-        self.metrics.pack(side="right", padx=12)
         self.status = ttk.Label(sb, text="Ready")
         self.status.pack(side="left")
 
@@ -394,7 +374,6 @@ class App(ttk.Frame):
         self.image, self.image_path, self.result = img.convert("RGB"), Path(path), None
         w, h = self.image.size
         self.view.set_images(self.image, labels=(f"Input  {w}×{h}", ""))
-        self.metrics.configure(text="")
         self.progress["value"] = 0
         self.status.configure(text=f"{self.image_path.name} · {w}×{h} — press Upscale (Enter)")
         self._set_busy(False)
@@ -418,22 +397,20 @@ class App(ttk.Frame):
         if not path:
             messagebox.showwarning("No model", "No checkpoint for this scale. Use Browse… to pick one.")
             return
-        demo, threads, img, s = self.demo.get(), self.threads.get(), self.image, self.scale.get()
+        threads, img, s = self.threads.get(), self.image, self.scale.get()
         w, h = img.size
-        if not demo and w * h * s * s / 1e6 > BIG_OUTPUT_MP and not messagebox.askyesno(
+        if w * h * s * s / 1e6 > BIG_OUTPUT_MP and not messagebox.askyesno(
                 "Large output", f"The result will be {w * s}×{h * s} ({w * h * s * s / 1e6:.0f} MP) "
                                 f"and may take a while on CPU. Continue?"):
             return
         self._set_busy(True)
-        what = f"shrinking ×{s}, then upscaling" if demo else f"upscaling {w}×{h} → {w * s}×{h * s}"
-        self.status.configure(text=f"Working: {what} with {threads} thread(s)…")
-        self.metrics.configure(text="")
+        self.status.configure(text=f"Working: upscaling {w}×{h} → {w * s}×{h * s} with {threads} thread(s)…")
 
         def work():
             try:
                 if path not in self.cache:
                     self.cache[path] = load_checkpoint(path)
-                self.q.put(("done", run_job(self.cache[path], img, demo, threads,
+                self.q.put(("done", run_job(self.cache[path], img, threads,
                                             lambda f: self.q.put(("progress", f)))))
             except Exception as e:  # noqa: BLE001 - shown in the GUI
                 self.q.put(("error", f"{type(e).__name__}: {e}"))
@@ -461,13 +438,8 @@ class App(ttk.Frame):
         self._set_busy(False)
         s, (lw, lh) = r["scale"], r["lr_size"]
         self.view.set_images(r["bicubic"], r["sr"], (f"Bicubic ×{s}", f"EdgeSR ×{s}"))
-        src = f"original shrunk to {lw}×{lh}" if "psnr_sr" in r else f"{lw}×{lh}"
-        self.status.configure(text=f"{src} → {lw * s}×{lh * s} · EdgeSR {r['ms_sr']:.0f} ms · bicubic "
+        self.status.configure(text=f"{lw}×{lh} → {lw * s}×{lh * s} · EdgeSR {r['ms_sr']:.0f} ms · bicubic "
                                    f"{r['ms_bic']:.0f} ms · {r['threads']} thread(s) · {r['params']:,} params")
-        if "psnr_sr" in r:
-            gain = r["psnr_sr"] - r["psnr_bic"]
-            self.metrics.configure(text=f"PSNR-Y  bicubic {r['psnr_bic']:.2f} dB   EdgeSR {r['psnr_sr']:.2f} dB  "
-                                        f"({gain:+.2f} dB)")
 
     def _set_busy(self, busy):
         self.busy = busy
