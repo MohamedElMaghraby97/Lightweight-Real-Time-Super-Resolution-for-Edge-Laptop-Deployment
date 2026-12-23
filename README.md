@@ -29,7 +29,8 @@ I/O contract: `NCHW float32 RGB in [0, 1]`. A checkpoint is `{"state_dict", "con
 | `src/edgesr.py` | `EdgeSR`, `RepBlock.fold()`, `load_checkpoint`, parameter/MAC counting |
 | `src/data.py` | DIV2K patch dataset (cached `.npy`, seeded, 8 flips/rotations) and validation loader |
 | `src/train.py` | Training: L1 + optional Sobel edge loss, PSNR-Y validation, resumable checkpoints |
-| `tests/` | Fold exactness, LR/HR alignment, deterministic resume |
+| `app/edgesr_gui.py` | Desktop app (Tkinter): upscale an image and compare it with bicubic |
+| `tests/` | Fold exactness, LR/HR alignment, deterministic resume, tiled inference |
 | `notebooks/edgesr.ipynb` | Walkthrough of the whole pipeline: data → model → training → folding → deployment |
 | `dataset/download.py` | Downloads DIV2K and the Set5 / Set14 / BSD100 / Urban100 HR images |
 | `runs_m2.sh` | Queue of M2 screening runs (P0 / P1 / P2, extra seeds, ×4) |
@@ -45,7 +46,7 @@ Requires Python 3.10+ and PyTorch 2.6+. A CUDA GPU is optional but makes trainin
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # Linux/macOS: .venv/bin/pip
 python dataset/download.py                      # several GB; prints "counts OK" when done
-python -m pytest                                # 39 tests, about 3 minutes
+python -m pytest                                # 41 tests, about 3 minutes
 ```
 
 ## Training
@@ -82,6 +83,14 @@ from edgesr import load_checkpoint
 model = load_checkpoint("checkpoints/p1_x2_s0/best_folded.pt")  # eval mode, CPU
 sr = model(lr)  # lr: 1×3×H×W float32 RGB in [0, 1]  →  1×3×sH×sW
 ```
+
+### Desktop app
+
+```bash
+.venv/Scripts/python app/edgesr_gui.py [image]
+```
+
+Open an image, choose ×2 or ×4, and press **Upscale**. A draggable divider compares bicubic with EdgeSR. The app loads the best checkpoint from `results/m2/` by default; any other run, or any `.pt` file via **Browse…**, can be chosen instead. It runs on the CPU in a background thread and reports the time in ms. **Demo mode** first shrinks the image by the scale factor, then reports PSNR-Y of bicubic and EdgeSR against the original. **Save result…** writes the upscaled image.
 
 ## Experiments
 
