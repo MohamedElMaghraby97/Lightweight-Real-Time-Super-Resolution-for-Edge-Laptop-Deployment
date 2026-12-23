@@ -94,19 +94,26 @@ sr = model(lr)  # lr: 1×3×H×W float32 RGB in [0, 1]  →  1×3×sH×sW
 
 Data: DIV2K 0001–0800 for training and 0801–0900 for validation. Set5, Set14, B100 and Urban100 are used only for the final test.
 
-## Status (M2, preliminary)
+## Status (M2 screening complete)
 
-Validation PSNR-Y on DIV2K 0801–0810, ×2, 20k steps, seed 0:
+Validation PSNR-Y on DIV2K 0801–0810, 20k steps each:
 
-| Model | PSNR-Y (dB) |
-|---|---|
-| Bicubic | 33.97 |
-| P0 (plain) | 36.10 |
-| P1 (rep → fold) | 35.78 |
+| Model | ×2 seed 0 | ×2 seed 1 | ×2 seed 2 | ×2 mean | ×4 seed 0 |
+|---|---|---|---|---|---|
+| Bicubic | 33.97 | | | 33.97 | 29.08 |
+| P0 (plain) | 36.10 | 36.11 | 36.13 | **36.11** | **30.15** |
+| P1 (rep → fold) | 35.78 | 35.73 | 35.96 | 35.82 | 29.99 |
+| P2 (P1 + Sobel, λg = 0.01) | 35.78 | | | | |
+| P2 (P1 + Sobel, λg = 0.05) | 35.79 | | | | |
 
-Single-thread CPU (i7-10750H), ×2 at 256×256 LR: the folded model takes 72 ms median vs 95 ms for the branched form. The 33.3 ms (30 FPS) target is not met yet.
+- Both models beat bicubic by about 2.1 dB at ×2 and 1.0 dB at ×4.
+- **RQ1 (branches):** the plain P0 beats P1 on all 3 seeds (mean +0.29 dB) and at ×4 (+0.16 dB). At this size and training length, the training branches do not help. This agrees with ECBSR's ablation, where a RepVGG-like block gave only +0.02 dB.
+- **RQ2 (edge loss):** λg = 0.01 and 0.05 both match P1 (35.78–35.79 dB): no gain, no loss.
+- **Folding stays exact on the trained models:** the max difference between `best.pt` and `best_folded.pt` is below 5×10⁻⁷ on a full validation image, at ×2 and ×4.
 
-Still to run: P2, extra seeds and ×4 screening. Final evaluation on the test sets comes in M3.
+Single-thread CPU (i7-10750H), ×2 at 256×256 LR: the folded model takes 60 ms median vs 82 ms for the branched form (−27%). The 33.3 ms (30 FPS) target is not met yet.
+
+Next (M3): final evaluation on the four test sets with frozen checkpoints, the width × depth ablation, and speed work (a nearest-neighbour skip, fewer channels).
 
 ## Team
 
