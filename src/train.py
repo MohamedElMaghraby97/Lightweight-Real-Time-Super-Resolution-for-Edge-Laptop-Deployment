@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # needed for deterministic cuBLAS; set before CUDA starts
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # loader workers need no BLAS threads; 12 per worker exhausted RAM on Windows
 import torch
 import torch.nn.functional as F
 
@@ -25,20 +26,20 @@ from data import PatchDataset, div2k_pairs, load_val
 from edgesr import EdgeSR
 
 ROOT = Path(__file__).resolve().parent.parent
-SOBEL = torch.tensor([[-1.0, 0, 1], [-2, 0, 2], [-1, 0, 1]])
+SOBEL = torch.tensor([[-1.0, 0, 1], [-2, 0, 2], [-1, 0, 1]]) / 8  # proposal eq. 8: normalized by 8
 
 
 def edge_loss(sr, hr):
-    """L1 between Sobel gradients (x and y, per channel) of SR and HR."""
+    """Proposal eq. 8: mean over x, y of L1 between Sobel gradients (per channel) of SR and HR."""
     k = torch.stack([SOBEL, SOBEL.T])[:, None].repeat(3, 1, 1, 1).to(sr)  # 6 depthwise filters: (gx, gy) x RGB
     grad = lambda t: F.conv2d(t, k, groups=3)  # no padding: replicate-pad has no deterministic CUDA backward
     return (grad(sr) - grad(hr)).abs().mean()
 
 
 def y_psnr(sr, hr, s):
-    """PSNR on the Y channel (ITU-R BT.601), s-pixel border cropped, SR rounded to 8 bits -- the usual SR protocol."""
+    """PSNR on the Y channel (BT.601), s-pixel border cropped, float path without 8-bit rounding (proposal 5.4)."""
     w = torch.tensor([65.481, 128.553, 24.966], device=sr.device).view(1, 3, 1, 1)
-    sr = (sr.clamp(0, 1) * 255).round() / 255
+    sr = sr.clamp(0, 1)
     d = ((sr - hr) * w).sum(1)[..., s:-s, s:-s]  # Y difference in 0..255 levels
     mse = d.pow(2).mean().item()
     return math.inf if mse == 0 else 10 * math.log10(255 ** 2 / mse)
@@ -74,7 +75,7 @@ def parse(argv):
     p.add_argument("--log-every", type=int, default=100)
     p.add_argument("--train-ids", type=ids, default=ids("1-800"))
     p.add_argument("--val-ids", type=ids, default=ids("801-810"))
-    p.add_argument("--workers", type=int, default=4, help="data-loading processes (4: ~7 ms/batch vs ~46 with 0)")
+    p.add_argument("--workers", type=int, default=2, help="data-loading processes (2 is safe with 16 GB RAM; 4 ran out of memory alongside other apps)")
     p.add_argument("--stop-at", type=int, default=None, help="stop early (resume later with the same command)")
     p.add_argument("--out", type=Path, default=ROOT)
     return p.parse_args(argv)
