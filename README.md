@@ -113,6 +113,8 @@ Validation PSNR-Y on DIV2K 0801–0810, 20k steps each:
 
 Single-thread CPU (i7-10750H), ×2 at 256×256 LR: the folded model takes 60 ms median vs 82 ms for the branched form (−27%). The 33.3 ms (30 FPS) target is not met yet.
 
+All logs, curves and checkpoints (`best.pt`, `best_folded.pt`) for these runs are in [`results/m2/`](results/m2/), with a per-run [`summary.csv`](results/m2/summary.csv).
+
 Next (M3): final evaluation on the four test sets with frozen checkpoints, the width × depth ablation, and speed work (a nearest-neighbour skip, fewer channels).
 
 ## Team
